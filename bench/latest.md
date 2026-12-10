@@ -1,4 +1,4 @@
-# Annotation benchmark, 2026-11-18
+# Annotation benchmark, 2026-12-10
 
 - Models: 215 (test set), 0 unreadable
 - Engine providers: names, decoder, context

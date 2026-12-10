@@ -17,17 +17,19 @@ keys, and models never leave your machine. Only search text you choose
 to send leaves it: pressing Search under "Search other databases" sends
 that text (a name, or ChEBI ids and EC numbers) to EBI, UniProt or Rhea.
 
-Status: the knowledge pack, the suggestion engine, the accuracy
-benchmark and the web app work. The app is published from `main` at
-https://sys-bio.github.io/PathwayAnnotator/ by the workflow in
-`.github/workflows/pages.yml` (once GitHub Pages is switched on for the
-repository). See [DESIGN.md](DESIGN.md) for the design, data sources and
-results.
+Status: version 1.1.0. The knowledge pack, the suggestion engine, the
+accuracy benchmark and the web app work. The app is published from `main`
+at https://sys-bio.github.io/PathwayAnnotator/ by the workflow in
+`.github/workflows/pages.yml`. See [DESIGN.md](DESIGN.md) for the design,
+data sources and results.
 
-You can find a Zenodo technical report at https://zenodo.org/records/24517816
-(DOI: [10.5281/zenodo.24517816](https://doi.org/10.5281/zenodo.24517816)). To cite PathwayAnnotator:
+You can find a Zenodo technical report for version 1.1.0 at
+https://zenodo.org/records/25073017
+(DOI: [10.5281/zenodo.25073017](https://doi.org/10.5281/zenodo.25073017)); its source is in
+`reports/zenodo-1.1.0`. The report for version 1.0.0 is
+[10.5281/zenodo.24517816](https://doi.org/10.5281/zenodo.24517816). To cite PathwayAnnotator:
 Sauro, H. M. (2026). PathwayAnnotator: A Web-based SBML Annotation Tool for Biochemical Networks.
-Zenodo. https://doi.org/10.5281/zenodo.24517816
+Zenodo. https://doi.org/10.5281/zenodo.25073017
 
 This work was supported by NIH Biomedical Imaging and Bioengineering award P41 EB023912 through HMS at the Center for Reproducible Biomedical Modeling reproduciblebiomodels.org
 
@@ -45,6 +47,30 @@ On curated BioModels the engine has never seen, it puts the right answer
 first for about 91% of species and 82% of reactions (metabolism). Each
 suggestion carries a confidence level; "high" ones were right about 99% of
 the time.
+
+## New in version 1.1.0
+
+- **From BioModels.** Search the curated BioModels models and open one,
+  on the start page or with the From BioModels button in the header (see
+  Data and licenses below). These models are already annotated and were
+  used to build the knowledge pack, so they show how an annotated model
+  looks rather than test the suggestions.
+- **Evidence notes.** Accepting a suggestion also records in the
+  element's SBML notes what it was identified as, the confidence level
+  and the evidence, with the tool version and date.
+- **Cofactors in reaction context.** In "Glc + ATP -> G6P + X", X is now
+  suggested as ADP; H+ and water are set aside when only cofactors are
+  left over.
+- **Editing.** One-click renaming of an element to an identifier formed
+  from what it was identified as; Open model in the header; a paste box
+  for SBML or Antimony text on the start page; a prompt before unsaved
+  changes are discarded.
+- **Visit counting** with GoatCounter, without cookies (see Data and
+  licenses below).
+
+The benchmark figures are those of version 1.0.0, except that with all
+species confirmed the reactions' right-first rate on novel models rose
+from 84.9% to 85.1% with the cofactor change.
 
 ## Supported by:
 

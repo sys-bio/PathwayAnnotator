@@ -1,0 +1,349 @@
+% PathwayAnnotator 1.1.0: a report for Zenodo.
+% Build: pdflatex, bibtex, pdflatex, pdflatex (main file pathwayannotator-1.1.0.tex).
+% The DOI of this version.
+\newcommand{\reportdoi}{10.5281/zenodo.25073017}
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\setlength{\bibsep}{0pt plus 0.3ex}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+
+\title{\vspace{-1.5em}PathwayAnnotator: A Web-based SBML Annotation Tool for Biochemical Networks}
+% Inside \author there can be no blank lines: use \\ for line breaks.
+\author{Herbert M. Sauro$^{1,2}$\\[1ex]
+  \small $^{1}$Department of Bioengineering, University of Washington, Seattle, WA, 98195-5061, USA\\
+  \small $^{2}$eScience Institute, University of Washington, Seattle, WA, 98195-5061, USA
+}
+\date{\small Version 1.1.0, December 2026\\
+  DOI: \href{https://doi.org/\reportdoi}{\reportdoi}}
+
+\begin{document}
+\maketitle
+\vspace{-1em}
+
+\begin{abstract}
+\noindent
+PathwayAnnotator is a web application for annotating SBML and Antimony models. For metabolic models the tool will
+suggest annotations for each species, reaction and compartment and shows the evidence for each suggestion. Other kinds of
+model that include proteins or genes can also be annotated manually. The model
+as a whole can also be annotated with its modelling framework, references, organism, creators and notes.
+Accepted annotations are written into the model as MIRIAM and SBO terms. The application is written in Rust,
+with a user interface built with the Leptos framework, and is compiled to WebAssembly so that it runs entirely
+in the browser; suggestions come from a
+knowledge base, built from BiGG Models, ChEBI and the curated models of BioModels, that is downloaded with
+the page. On 133 held-out curated BioModels models with little overlap with the models used to build the
+knowledge base, the first suggestion matched the curators' annotation for 90.8\% of species and 82.7\% of
+reactions that could be graded. Suggestions the tool labels high confidence were correct in 99.3\% (species)
+and 100\% (reactions) of cases, although these thresholds were chosen on the same test set. Version 1.1.0
+records the evidence for each accepted annotation in the model's notes and can open the curated models of
+BioModels directly.
+
+\noindent\textbf{Availability:} \url{https://sys-bio.github.io/PathwayAnnotator/} (application) and
+\url{https://github.com/sys-bio/PathwayAnnotator} (source, MIT or Apache-2.0).
+\end{abstract}
+
+\section{Background}
+Annotations link the elements of a model to entries in external resources, so that a species named
+\texttt{G6P} can be recognised as D-glucose 6-phosphate (ChEBI CHEBI:4170) by people and software. In SBML
+\cite{hucka2003sbml} they are written as MIRIAM qualifier--resource pairs \cite{lenovere2005miriam} and
+Systems Biology Ontology (SBO) terms \cite{courtot2011sbo}. Adding them by hand requires looking up every
+element, and many published models are partly annotated or not annotated at all. Earlier tools such as
+semanticSBML \cite{krause2010semanticsbml} and AMAS \cite{shin2023amas} address the same task. PathwayAnnotator
+was written to be easy to use and to combine automated suggestion with review by the modeller in a tool that needs no
+installation and sends no model data to a server.
+
+\section{Design}
+\textbf{Architecture.} The application is written in Rust and compiled to WebAssembly; it is a static web page
+and has no server component. The user interface uses Leptos (\url{https://leptos.dev}), a Rust framework
+for web interfaces, in its client-side mode. Models are read and written with SBML (Levels 2 and 3) and Antimony
+\cite{smith2009antimony} libraries written for the same project. The model never leaves the user's computer.
+
+\textbf{Knowledge base.} A build program combines BiGG Models \cite{king2016bigg} (2,441 metabolites and
+7,322 reactions, with their cross-references), ChEBI \cite{hastings2016chebi} release 257 (names, synonyms,
+charge forms, and \emph{is\_a} relations used for broader and narrower matches), and the names that 1,075
+curated BioModels models \cite{malik2020biomodels} use for annotated elements (a name is kept only when the
+models using it agree on what it denotes). The result is a compressed file of about 2.2~MB. Display labels
+are derived from the source names, preferring the common name of a molecule (3-phospho-D-glycerate) to the
+name of its predominant charged form (3-phosphonato-D-glycerate). The data the published knowledge base is
+built from is kept in the source repository, so that a given version can be rebuilt exactly.
+
+\textbf{Suggestion engine.} Each candidate carries the evidence that produced it. Three sources of evidence
+are combined: (i) exact lookup of element names and identifiers in the name index; (ii) a decoder for
+names that are not found directly, which removes SBML prefixes, compartment words (\texttt{ATP\_mit},
+\texttt{Glucose in}) and charges, and recognises database identifiers embedded in SBML identifiers; and
+(iii) reaction context: a species is supported by knowledge-base reactions whose participants match the
+reactions it takes part in in the model, and a reaction is supported by knowledge-base reactions whose
+participants match its own. The first suggestion for each element is assigned one of three confidence
+levels (high, likely, uncertain) from the kind of evidence, its score, and its lead over the next
+candidate. Elements the user confirms or rejects
+are fed back to the engine, which re-ranks the remaining suggestions; a reaction whose participants have all
+been confirmed and which matches a single knowledge-base reaction becomes high confidence.
+
+\textbf{Reaction context.} Reaction context works in four steps. (1)~\emph{Anchors.} A species whose best
+candidate from name lookup or the decoder scores well and clearly ahead of the next candidate is taken to be
+that entity; species the user has confirmed, or that the model already annotates, are anchors whatever the
+scores. (2)~\emph{Matching.} Each model reaction is compared with the knowledge-base reactions that contain
+its anchored species. Direction and compartments are ignored, and common cofactors (ATP, ADP, NAD, H$^+$,
+water and similar) may be absent from the model, since kinetic models often omit them. A knowledge-base
+reaction fits if every anchored species other than a cofactor appears on the corresponding side; when three
+or more match, one may be missing, since models often lump steps. Fits are ranked by the number of species
+they explain, and cofactors in the knowledge-base reaction that the model does not show count slightly
+against a fit. Transport reactions are considered only when the model reaction spans compartments.
+(3)~\emph{Leftovers.} For a species that is not an anchor, the participants of a fitting reaction left
+unexplained on its side are candidates for it: a single leftover is strong evidence, two are weaker. Evidence
+from different reactions adds up, and fitting reactions also become candidates for the model reaction itself.
+(4)~\emph{Spreading.} Species identified this way anchor a second round, so identifications spread along a
+pathway. For example, in $\mathrm{Glucose} + \mathrm{ATP} \rightarrow \mathrm{G6P} + \mathrm{X}$ the best fit
+is hexokinase, glucose + ATP $\rightarrow$ glucose 6-phosphate + ADP + H$^+$,
+which leaves ADP and H$^+$ for X. Version 1.1.0 sets H$^+$ and water aside when only
+cofactors are left over, gives full weight to a cofactor that pairs with one the model shows (ADP when the
+model's ATP matched), and counts a cofactor the model shows but a reaction lacks against that reaction; with
+it, X is suggested as ADP. This refinement left the main evaluation results unchanged; it changed one figure
+in the evaluation with confirmed species (Section~\ref{sec:evaluation}).
+
+\textbf{Review and editing.} For each element the interface shows the suggestion, its confidence level,
+synonyms, links to the database entries, and the evidence. Accepting writes a \texttt{bqbiol:is} term with
+identifiers.org URIs and, where none is present, an SBO term. Since version 1.1.0, accepting also records
+in the element's SBML notes what it was identified as, the confidence level and the evidence, with the tool
+version and date, so that the reason for an annotation travels with the model; any notes already present are
+kept. Users can change qualifiers, add or remove
+terms, set SBO terms, and rename SBML identifiers, with all references (including kinetic laws, rules and
+events) updated; an identified element can also be renamed in one step to an identifier formed from the
+name of the entry it was identified as. Model-level annotation covers the modelling framework (SBO), references
+(\texttt{bqmodel:isDescribedBy}), organism, creators, dates and notes. Every change can be undone.
+
+\textbf{Optional online searches.} For elements the knowledge base does not cover, the user can search
+ChEBI and the Gene Ontology \cite{go2023} through EBI's Ontology Lookup Service, reviewed UniProt entries
+\cite{uniprot2023}, and Rhea \cite{bansal2022rhea}. Rhea is queried by the ChEBI identifiers of a
+reaction's identified participants, or by enzyme name or EC number, and the results are ranked by how well
+their participants match the model reaction. These searches are made only on request; the text sent is
+shown before sending.
+
+\textbf{Opening models.} A model is opened from a file, from pasted SBML or Antimony text, or, since version
+1.1.0, from the curated models of BioModels. For the last, the application uses the copy of BioModels kept on
+GitHub for BioModelsViewer (\url{https://sys-bio.github.io/BioModelsViewer/}): an index of the models'
+metadata (\url{https://github.com/sys-bio/biomodels_cache}), downloaded the first time the search is shown,
+and the models' SBML files (\url{https://github.com/sys-bio/BiomodelsStore}). The search, the same as
+BioModelsViewer's, covers model names, publication titles, authors, journals, years and synopses. These
+models are already annotated, and their names were used to build the knowledge base, so the suggestions made
+for them do not indicate how the tool performs on new models. The option serves to inspect the annotation of
+a curated model or to extend it.
+
+\textbf{Usage counting.} Since version 1.1.0 the page counts visits with GoatCounter
+(\url{https://www.goatcounter.com}), which sets no cookies. It also counts each opening of a model; for the
+user's own models nothing about the model is sent, and for models opened from BioModels, which are public,
+the model's identifier and name are recorded.
+
+\section{Evaluation}
+\label{sec:evaluation}
+The figures in this section were measured again with version 1.1.0 and are the same as those reported for
+version 1.0.0, except where stated. The first two rows of Table~\ref{tab:results}, which use name lookup and
+the decoder without reaction context, were measured with version 1.0.0; the only change to the engine since
+then concerns reaction context. Every fifth curated BioModels model (215 of 1,075, chosen by
+model number) was set aside as a test set. For
+the evaluation, a separate knowledge base was built from BiGG, ChEBI and the remaining 860 models, so that
+none of its names came from a test model; the published knowledge base uses all 1,075. Each test model was
+then re-annotated as if it had no annotations: the engine was given the names, identifiers, compartments and
+reaction participants of its elements, but not their existing annotations. Its suggestions were compared with
+the curators' \texttt{bqbiol:is} and \texttt{isVersionOf} annotations, which served as the answer key. Only elements annotated with an entry present in
+the knowledge base can be graded: 1,267 of 3,569 annotated species and 641 of 4,095 annotated reactions. The
+remainder are mostly proteins, complexes and pathway-level terms outside the scope of a metabolism
+knowledge base. Some test models are close variants of training models; we therefore also report the 133
+test models whose species names overlap by less than 50\% with every training model (610 species and 404
+reactions graded). Table~\ref{tab:results} gives the contribution of each source of evidence on these
+models.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Evidence used (133 novel test models) & Species right first & Reactions right first \\
+\midrule
+Name lookup only & 85.1\% & \phantom{0}6.9\% \\
++ name decoder & 88.7\% & 32.7\% \\
++ reaction context & 90.8\% & 82.7\% \\
+\bottomrule
+\end{tabular}
+\caption{Share of graded elements whose first suggestion matched the curators' annotation. Coverage (an
+element received any suggestion) was 96.7\% for species and 90.8\% for reactions; in the top three
+suggestions, 92.6\% and 84.4\%.}
+\label{tab:results}
+\end{table}
+\vspace{-0.5em}
+
+Reaction names rarely identify a reaction across models, so name lookup alone recovered few reactions
+on unseen models; most of the gain comes from matching participants. The confidence levels separate
+reliable from unreliable suggestions: on the 133 models, high-confidence suggestions (70.7\% of graded
+species with a suggestion, 30.2\% of reactions) were correct in 99.3\% and 100\% of cases, likely ones in
+88.9\% and 89.6\%, and uncertain ones in 41.4\% and 46.7\%. When all species were given as confirmed, the
+first reaction suggestion was correct for 85.1\% of reactions (82.7\% without; 84.9\% with version 1.0.0,
+the difference coming from the cofactor refinement described above); confirming reactions changed
+species results little (91.0\% versus 90.8\%). On all 215 test models the first suggestion was correct for
+91.9\% of species and 82.1\% of reactions.
+
+The test models were held out of the knowledge base, but not out of development: the engine's rules, and
+the round-number thresholds of the confidence levels, were chosen while inspecting results on this test
+set. The figures above are therefore likely to be somewhat optimistic for models unlike those in BioModels.
+An independent check needs annotated models from outside BioModels, or a three-way split of the curated
+models.
+
+\section{Limitations}
+The automatic suggestions of version 1.1.0, as of version 1.0.0, cover small molecules and metabolic reactions. Proteins,
+complexes, genes and mRNAs, and signalling and gene-regulation reactions (binding, phosphorylation,
+transcription, degradation), are not suggested from the knowledge base; adding them is planned for version 2.
+Models of signalling and gene regulation can nevertheless be annotated manually with the same tool: proteins
+can be found with the UniProt search, terms and qualifiers added and edited, SBO terms set, and the model as
+a whole annotated as for any other model. The knowledge base reflects
+BiGG's coverage, which is weighted towards microbial and human central metabolism. The answer key consists
+of curators' annotations, which are themselves sometimes broad (an EC number for a specific reaction) or
+inconsistent between models, and elements annotated with entries outside the knowledge base are not graded,
+so the figures describe performance on the annotatable part of the models. Rankings may change when the
+underlying databases are updated. BiGG data from its legacy release is licensed for educational, research
+and non-profit use; its notice is distributed with the knowledge base and shown in the application.
+
+\section{Availability}
+The application is available at \url{https://sys-bio.github.io/PathwayAnnotator/} and the source at
+\url{https://github.com/sys-bio/PathwayAnnotator} under the MIT or Apache-2.0 licence. The repository
+includes the benchmark program and its full results, and the data snapshot from which the published
+knowledge base is built. Data sources: BiGG Models (CC BY 4.0 and the BiGG Models licence), ChEBI (CC BY 4.0),
+BioModels (CC0). This report is archived on Zenodo, \href{https://doi.org/\reportdoi}{doi:\reportdoi}; the
+report for version 1.0.0 is \href{https://doi.org/10.5281/zenodo.24517816}{doi:10.5281/zenodo.24517816}.
+
+\section*{Use of AI}
+
+Claude Code (Anthropic, Opus 5.5, medium) was used to assist in writing the software and in preparing this report. Specifically Claude was used to help write the software, debug the code, create the tests and handle submissions of code to the GitHub repo. The test suite and the Rust linter Clippy were run on the code before each commit. Licences of the data sources were checked and their required notices included with the knowledge base.
+
+Claude was also used to run tests and collate information on the results of the evaluation. All text was reedited multiple times by the author to ensure accuracy, specificity, and clarity. The author reviewed, verified, and edited all generated content and takes full responsibility for the integrity and accuracy of the final publication. Lessons for AI development as reported for Iridium~\cite{iridium2026} were employed throughout. This section was written by the author.
+
+\section*{Acknowledgements}
+This work was supported by NIH Biomedical Imaging and Bioengineering award P41 EB023912 through HMS at the
+Center for Reproducible Biomedical Modeling (\url{https://reproduciblebiomodels.org}). The software was
+developed with the assistance of Claude Code (Anthropic).
+
+{\small
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+}
+
+\appendix
+\section{The evaluation in plain language}
+The evaluation asks one question: how well does PathwayAnnotator identify what the species and reactions of
+an SBML model are, when it has not seen that model before? It was answered by taking curated BioModels models,
+hiding their existing annotations from the software, and checking whether it could reconstruct them.
+
+\subsection*{How the test was organised}
+The starting point was the 1,075 curated models in BioModels, divided into two groups:
+\begin{itemize}\itemsep0pt
+\item 860 models, used, together with BiGG and ChEBI, to build the knowledge base used for the test. The
+  models contribute only the names that modellers use for molecules and reactions; most of the knowledge base
+  comes from BiGG and ChEBI. (The published knowledge base uses all 1,075 models.)
+\item 215 models, set aside for testing.
+\end{itemize}
+A system should not be tested on information it has already been given. For each of the 215 test models, the
+existing annotations were hidden from the software, which received only what an unannotated model provides:
+species names and identifiers, compartments, and reaction participants. It then suggested database
+annotations, and the models' existing annotations served as the answer key. The test therefore simulates a
+user opening an unannotated model and asking PathwayAnnotator to identify its components.
+
+\subsection*{Not everything could be tested}
+The knowledge base of version 1.1.0 covers small molecules and metabolic reactions. It does not cover
+proteins, genes, protein complexes or signalling reactions (these are planned for version 2), so many model
+elements could not be graded:
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Element & Annotated in the test models & Could be graded \\
+\midrule
+Species & 3,569 & 1,267 \\
+Reactions & 4,095 & 641 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Only about 35\% of the annotated species and 16\% of the annotated reactions could be included. This does not
+mean the software failed on the others: they were outside the scope of the knowledge base and could not be
+scored. All accuracy figures refer to the graded elements only.
+
+\subsection*{A harder test: models unlike the training models}
+Some test models are very similar to models in the training group; two models may describe the same pathway
+with slightly different names. A closely related training model can then supply most of what is needed to
+identify a test model's components. The analysis was therefore repeated on the 133 test models whose species
+names overlap by less than 50\% with every training model, which leaves 610 species and 404 reactions to grade.
+These 133 models give a better indication of how the software performs on models it has not encountered.
+
+\subsection*{What the accuracy numbers mean}
+Three versions of the suggestion engine were tested, each adding a method to the previous one. The table gives
+the percentage of first suggestions that were correct on the 133 models.
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Methods used & Species & Reactions \\
+\midrule
+Name lookup & 85.1\% & 6.9\% \\
+Name lookup and decoder & 88.7\% & 32.7\% \\
+Name lookup, decoder and reaction context & 90.8\% & 82.7\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\emph{Name lookup.} The software looks for an exact match of a species or reaction name in its knowledge base:
+if the model contains \texttt{ATP}, it looks up ATP. This works for most species but rarely for reactions,
+because reaction names are often arbitrary: one model calls a reaction \texttt{HEX1}, another
+\texttt{hexokinase}, another something else again.
+
+\emph{Name decoder.} The software interprets names that do not match exactly, removing prefixes, compartment
+names or charges to find the underlying molecule. This raises species accuracy from 85.1\% to 88.7\% and
+reaction accuracy from 6.9\% to 32.7\%.
+
+\emph{Reaction context.} Instead of looking only at a reaction's name, the software looks at the molecules
+taking part in it. If a model contains a reaction $\mathrm{A} + \mathrm{ATP} \rightarrow \mathrm{B} +
+\mathrm{ADP}$ and the software has identified those molecules, it can look for known database reactions with
+the same participants. This raises reaction accuracy from 32.7\% to 82.7\%: for identifying reactions, the
+molecules involved carry far more information than the names.
+
+\subsection*{What the confidence levels mean}
+PathwayAnnotator labels each suggestion high, likely or uncertain. The test checked how often suggestions at
+each level were correct:
+
+\begin{center}\small
+\begin{tabular}{lrr}
+\toprule
+Confidence & Species correct & Reactions correct \\
+\midrule
+High & 99.3\% & 100\% \\
+Likely & 88.9\% & 89.6\% \\
+Uncertain & 41.4\% & 46.7\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+When the software labels a species suggestion high confidence, it was correct 99.3\% of the time in this test.
+Not every suggestion is labelled that way: 70.7\% of species and 30.2\% of reactions with a suggestion were
+high confidence. The confidence thresholds were chosen after examining the test results, so these figures are
+not yet an independent demonstration that the levels are calibrated.
+
+\subsection*{What happens when the user confirms annotations}
+The test also looked at whether confirming some annotations helps with the rest. When all species were treated
+as confirmed, reaction accuracy rose from 82.7\% to 85.1\%: knowing exactly which molecules take part in a
+reaction helps identify it. When all reactions were treated as confirmed, species accuracy barely changed
+(90.8\% to 91.0\%), because most species are already identified from their names.
+
+\subsection*{Limitations of the evaluation}
+Although the test models were excluded from the knowledge base, they were not excluded from development: the
+suggestion methods were refined, and the confidence thresholds chosen, while looking at the test results. The
+reported performance is therefore likely somewhat optimistic. A more rigorous assessment would use annotated
+models from outside BioModels, or divide the BioModels collection into three groups: models used to build the
+knowledge base, models used to refine the methods, and models used only for the final test. The accuracy
+figures (90.8\% of species and 82.7\% of reactions) are percentages of the elements that could be graded, using
+the first suggestion only, not of all annotations in the test models.
+
+\end{document}
