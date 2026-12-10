@@ -131,5 +131,17 @@ about the model is sent.
 Visits to the page, and how often a model or the example is opened, are
 counted with [GoatCounter](https://www.goatcounter.com)
 (hsauro-annotator.goatcounter.com), which uses no cookies and collects
-no personal data. The model's name and contents are never sent. Visits
-from localhost are not counted.
+no personal data. Your own model's name and contents are never sent; for
+a model opened from BioModels, which is public, its id and name are
+counted. Visits from localhost are not counted.
+
+**From BioModels** (on the start page, and in the header once a model is
+open) searches the curated BioModels and opens one, the way
+[BioModelsViewer](https://sys-bio.github.io/BioModelsViewer/) does: the
+index comes from
+[sys-bio/biomodels_cache](https://github.com/sys-bio/biomodels_cache)
+(about 2 MB, downloaded the first time the search is shown) and the SBML
+from [sys-bio/BiomodelsStore](https://github.com/sys-bio/BiomodelsStore).
+These models are already annotated, and the knowledge pack was built
+partly from them, so the suggestions for them are not an independent
+test of the tool.

@@ -8,6 +8,7 @@ use annot_model::Element;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::biomodels::{self, Catalog, ModelEntry};
 use crate::browser;
 use crate::session::{
     Counts, Session, Status, creator_name, qualifier_choices, qualifier_key, readable_date, sbo_choices,
@@ -19,6 +20,20 @@ type SessionSignal = RwSignal<Option<Session>, LocalStorage>;
 const EXAMPLE: &str = include_str!("../assets/glycolysis-example.ant");
 /// The file name the example opens under; counted apart from users' models.
 const EXAMPLE_NAME: &str = "glycolysis-example.ant";
+
+/// Where an opened model came from, for counting opens (see `analytics`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// The user's own file or pasted text.
+    User,
+    /// The built-in glycolysis example.
+    Example,
+    /// A curated model from BioModels.
+    BioModels,
+}
+
+/// The most BioModels search results listed at once.
+const RESULT_LIMIT: usize = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -79,6 +94,18 @@ struct Ctx {
     saved: RwSignal<Option<String>>,
     /// Whether the open model has changes not saved to a file.
     unsaved: RwSignal<bool>,
+    /// Whether the Open from BioModels dialog is showing.
+    biomodels: RwSignal<bool>,
+    /// The BioModels index, downloaded the first time the search is shown.
+    catalog: RwSignal<Option<Rc<Catalog>>, LocalStorage>,
+    /// Whether the BioModels index is being downloaded.
+    catalog_loading: RwSignal<bool>,
+}
+
+/// With unsaved changes, replacing or closing the model asks first.
+fn may_discard(ctx: Ctx) -> bool {
+    !ctx.unsaved.get_untracked()
+        || browser::confirm("The current model has changes you have not saved. Continue without saving them?")
 }
 
 /// Opens an element in its tab and scrolls it into view.
@@ -160,6 +187,9 @@ pub fn App() -> impl IntoView {
         about: RwSignal::new(false),
         guide: RwSignal::new(false),
         pack_header: RwSignal::new(None),
+        biomodels: RwSignal::new(false),
+        catalog: RwSignal::new_local(None),
+        catalog_loading: RwSignal::new(false),
         saved: RwSignal::new(None),
         unsaved: RwSignal::new(false),
     };
@@ -191,17 +221,19 @@ pub fn App() -> impl IntoView {
         }
     });
 
-    let open = move |text: String, name: String| {
+    // Opens a model's text; returns whether it opened.
+    let open = move |text: String, name: String, origin: Origin| -> bool {
         let Some(p) = pack.get_untracked() else {
             ctx.message.set(Some("The knowledge base is still loading; try again in a moment.".into()));
-            return;
+            return false;
         };
         match annot_model::load(&text) {
             Ok(ws) => {
-                if name == EXAMPLE_NAME {
-                    crate::analytics::count_example_opened();
-                } else {
-                    crate::analytics::count_model_opened();
+                match origin {
+                    Origin::User => crate::analytics::count_model_opened(),
+                    Origin::Example => crate::analytics::count_example_opened(),
+                    // Counted by the BioModels search, which knows the model's name.
+                    Origin::BioModels => {}
                 }
                 ctx.saved.set(Some(ws.to_sbml()));
                 ctx.organism.set(ws.model_taxon());
@@ -213,8 +245,12 @@ pub fn App() -> impl IntoView {
                 ctx.selected.set(None);
                 ctx.filter.set(Filter::All);
                 ctx.message.set(None);
+                true
             }
-            Err(e) => ctx.message.set(Some(format!("Could not open {name}: {e}."))),
+            Err(e) => {
+                ctx.message.set(Some(format!("Could not open {name}: {e}.")));
+                false
+            }
         }
     };
 
@@ -249,6 +285,7 @@ pub fn App() -> impl IntoView {
             <Shortcuts/>
             <About/>
             <Help/>
+            <BioModelsDialog open=open/>
         </main>
     }
 }
@@ -256,15 +293,12 @@ pub fn App() -> impl IntoView {
 #[component]
 fn Header<F>(open: F) -> impl IntoView
 where
-    F: Fn(String, String) + Copy + Send + Sync + 'static,
+    F: Fn(String, String, Origin) -> bool + Copy + Send + Sync + 'static,
 {
     let ctx = expect_context::<Ctx>();
     let s = ctx.session;
     // With unsaved changes, replacing or closing the model asks first.
-    let may_discard = move || {
-        !ctx.unsaved.get_untracked()
-            || browser::confirm("The current model has changes you have not saved. Continue without saving them?")
-    };
+    let may_discard = move || may_discard(ctx);
     let open_file = move |ev: leptos::ev::Event| {
         let input: web_sys::HtmlInputElement = event_target(&ev);
         let file = input.files().and_then(|f| f.get(0));
@@ -276,7 +310,9 @@ where
         }
         spawn_local(async move {
             match browser::read_file(&file).await {
-                Ok(text) => open(text, file.name()),
+                Ok(text) => {
+                    open(text, file.name(), Origin::User);
+                }
                 Err(e) => ctx.message.set(Some(format!("Could not read {}: {e}.", file.name()))),
             }
         });
@@ -353,6 +389,9 @@ where
                         "Open model"
                         <input type="file" accept=".xml,.sbml,.ant,.txt" on:change=open_file/>
                     </label>
+                    <button title="Search the curated models in BioModels and open one" on:click=move |_| ctx.biomodels.set(true)>
+                        "From BioModels"
+                    </button>
                     <button on:click=move |_| if may_discard() { s.set(None) }>"Close"</button>
                 </div>
             </Show>
@@ -363,11 +402,12 @@ where
 #[component]
 fn Start<F>(open: F) -> impl IntoView
 where
-    F: Fn(String, String) + Copy + Send + Sync + 'static,
+    F: Fn(String, String, Origin) -> bool + Copy + Send + Sync + 'static,
 {
     let ctx = expect_context::<Ctx>();
     let dragging = RwSignal::new(false);
     let pasted = RwSignal::new(String::new());
+    let show_biomodels = RwSignal::new(false);
     // SBML is XML and starts with '<'; anything else is read as Antimony.
     let open_pasted = move || {
         let text = pasted.get_untracked();
@@ -375,12 +415,14 @@ where
             return;
         }
         let name = if text.trim_start().starts_with('<') { "pasted-model.xml" } else { "pasted-model.ant" };
-        open(text, name.into());
+        open(text, name.into(), Origin::User);
     };
     let read = move |file: web_sys::File| {
         spawn_local(async move {
             match browser::read_file(&file).await {
-                Ok(text) => open(text, file.name()),
+                Ok(text) => {
+                    open(text, file.name(), Origin::User);
+                }
                 Err(e) => ctx.message.set(Some(format!("Could not read {}: {e}.", file.name()))),
             }
         });
@@ -481,8 +523,19 @@ where
                 </div>
             </div>
             <p class="or">
+                "Or open one of the curated models in BioModels: "
+                <button class="link" on:click=move |_| show_biomodels.update(|b| *b = !*b)>
+                    {move || if show_biomodels.get() { "Hide the search" } else { "Search BioModels" }}
+                </button>
+            </p>
+            <Show when=move || show_biomodels.get()>
+                <BioModelsSearch open=open/>
+            </Show>
+            <p class="or">
                 "No model at hand? "
-                <button class="link" on:click=move |_| open(EXAMPLE.to_string(), EXAMPLE_NAME.into())>
+                <button class="link" on:click=move |_| {
+                    open(EXAMPLE.to_string(), EXAMPLE_NAME.into(), Origin::Example);
+                }>
                     "Try the glycolysis example"
                 </button>
             </p>
@@ -2384,6 +2437,8 @@ fn on_key(ctx: Ctx, ev: web_sys::KeyboardEvent) {
         "Escape" => {
             if ctx.guide.get_untracked() {
                 ctx.guide.set(false);
+            } else if ctx.biomodels.get_untracked() {
+                ctx.biomodels.set(false);
             } else if ctx.about.get_untracked() {
                 ctx.about.set(false);
             } else if ctx.help.get_untracked() {
@@ -2587,12 +2642,30 @@ fn About() -> impl IntoView {
                     "EBI's Ontology Lookup Service for ChEBI and the Gene Ontology, UniProt, and Rhea "
                     "(all CC BY 4.0). Nothing else about your model is sent."
                 </p>
+                <p>
+                    "Open from BioModels downloads the index of curated models from "
+                    <a href="https://github.com/sys-bio/biomodels_cache" target="_blank" rel="noopener noreferrer">
+                        "sys-bio/biomodels_cache"
+                    </a>
+                    " and the model chosen from "
+                    <a href="https://github.com/sys-bio/BiomodelsStore" target="_blank" rel="noopener noreferrer">
+                        "sys-bio/BiomodelsStore"
+                    </a>
+                    ", copies of "
+                    <a href="https://www.ebi.ac.uk/biomodels/" target="_blank" rel="noopener noreferrer">"BioModels"</a>
+                    " (CC0) kept on GitHub, as "
+                    <a href="https://sys-bio.github.io/BioModelsViewer/" target="_blank" rel="noopener noreferrer">
+                        "BioModelsViewer"
+                    </a>
+                    " does."
+                </p>
                 <h3>"Visits"</h3>
                 <p>
                     "Visits, and how often a model or the example is opened, are counted with "
                     <a href="https://www.goatcounter.com" target="_blank" rel="noopener noreferrer">"GoatCounter"</a>
-                    ", which uses no cookies and collects no personal data. Nothing about the model itself "
-                    "(its name or contents) is sent."
+                    ", which uses no cookies and collects no personal data. Nothing about your own model "
+                    "(its name or contents) is sent; for a model opened from BioModels, which is public, its id "
+                    "and name are counted."
                 </p>
             </div>
         </Show>
@@ -2654,7 +2727,10 @@ fn Help() -> impl IntoView {
 
                 <h4>"A good way to work"</h4>
                 <ol>
-                    <li>"Open your model (SBML or Antimony). It stays on your computer."</li>
+                    <li>
+                        "Open your model (SBML or Antimony). It stays on your computer. To see how a well-annotated "
+                        "model looks, or to extend one, open a curated model with " <b>"From BioModels"</b> "."
+                    </li>
                     <li>
                         "Press " <b>"Accept all high-confidence suggestions"</b>
                         ". In tests these were right about 99% of the time. Undo reverts them in one step."
@@ -2730,7 +2806,8 @@ fn Help() -> impl IntoView {
                     "from a knowledge base downloaded with the page (see About). Only the searches you start send "
                     "anything: the search text, ChEBI ids or EC numbers, or paper ids for their titles. Visits, and "
                     "that a model was opened, are counted with GoatCounter, without cookies, personal data or "
-                    "anything about the model."
+                    "anything about your model; for a model opened from BioModels, which is public, its id and "
+                    "name are counted."
                 </p>
             </div>
         </Show>
@@ -2795,6 +2872,174 @@ fn Message() -> impl IntoView {
             <div class="message" role="status">
                 <span>{move || ctx.message.get().unwrap_or_default()}</span>
                 <button class="link" on:click=move |_| ctx.message.set(None)>"Dismiss"</button>
+            </div>
+        </Show>
+    }
+}
+
+/// Searching the curated BioModels and opening one: on the start page, or
+/// in a dialog from the header. The index (about 2 MB) is downloaded the
+/// first time the search is shown, and kept.
+#[component]
+fn BioModelsSearch<F>(open: F) -> impl IntoView
+where
+    F: Fn(String, String, Origin) -> bool + Copy + Send + Sync + 'static,
+{
+    let ctx = expect_context::<Ctx>();
+    let query = RwSignal::new(String::new());
+    let error = RwSignal::new(None::<String>);
+    // The id of the model being downloaded.
+    let opening = RwSignal::new(None::<String>);
+    if ctx.catalog.with_untracked(|c| c.is_none()) && !ctx.catalog_loading.get_untracked() {
+        ctx.catalog_loading.set(true);
+        spawn_local(async move {
+            match biomodels::fetch_catalog().await {
+                Ok(c) => ctx.catalog.set(Some(Rc::new(c))),
+                Err(e) => error.set(Some(format!("Could not search BioModels: {e}."))),
+            }
+            ctx.catalog_loading.set(false);
+        });
+    }
+    let input = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(i) = input.get() {
+            let _ = i.focus();
+        }
+    });
+    // The matches, best first: how many, and the first few.
+    let results = Memo::new(move |_| {
+        let q = query.get();
+        if q.trim().is_empty() {
+            return None;
+        }
+        ctx.catalog.with(|c| {
+            c.as_ref().map(|c| {
+                let hits = c.search.search(&q);
+                let rows: Vec<ModelEntry> = hits.iter().take(RESULT_LIMIT).map(|&i| c.entries[i].clone()).collect();
+                (hits.len(), rows)
+            })
+        })
+    });
+    let open_model = move |entry: ModelEntry| {
+        if opening.get_untracked().is_some() {
+            return;
+        }
+        if ctx.session.with_untracked(|s| s.is_some()) && !may_discard(ctx) {
+            return;
+        }
+        let Some(catalog) = ctx.catalog.get_untracked() else { return };
+        opening.set(Some(entry.id.clone()));
+        error.set(None);
+        spawn_local(async move {
+            match catalog.fetch_sbml(&entry.id).await {
+                Ok(xml) => {
+                    if open(xml, format!("{}.xml", entry.id), Origin::BioModels) {
+                        crate::analytics::count_biomodels_opened(&entry.id, &entry.name);
+                        ctx.biomodels.set(false);
+                    }
+                }
+                Err(e) => error.set(Some(format!("Could not download {}: {e}.", entry.id))),
+            }
+            opening.set(None);
+        });
+    };
+    let row = move |e: ModelEntry| {
+        let id = e.id.clone();
+        let busy = id.clone();
+        let year = e.year.map(|y| y.to_string()).unwrap_or_default();
+        let meta = [biomodels::short_authors(&e.authors), format!("{} {year}", e.journal).trim().to_string(), e.id.clone()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let name = if e.name.is_empty() { e.id.clone() } else { e.name.clone() };
+        view! {
+            <li class="bm-row">
+                <div class="bm-main">
+                    <b>{name}</b>
+                    <div class="muted bm-meta">{meta}</div>
+                </div>
+                <a href=biomodels::biomodels_page(&id) target="_blank" rel="noopener noreferrer" title="The model's page at BioModels (opens a new tab)">
+                    "BioModels"
+                </a>
+                <button class="primary" disabled=move || opening.get().is_some() on:click=move |_| open_model(e.clone())>
+                    {move || if opening.get().as_deref() == Some(busy.as_str()) { "Opening..." } else { "Open" }}
+                </button>
+            </li>
+        }
+    };
+    view! {
+        <div class="bm-search">
+            <input
+                node_ref=input
+                type="search"
+                class="bm-query"
+                aria-label="Search BioModels"
+                placeholder="Search by name, author, year or BIOMD number"
+                prop:value=move || query.get()
+                on:input=move |ev| query.set(event_target_value(&ev))
+                on:keydown=move |ev: web_sys::KeyboardEvent| {
+                    if ev.key() == "Escape" {
+                        ctx.biomodels.set(false);
+                    }
+                }
+            />
+            <p class="muted bm-note">
+                "These models are curated and already annotated, and the knowledge base was built partly from "
+                "them, so its suggestions for them are not an independent test. Good for seeing a well-annotated "
+                "model, or checking and extending its annotations."
+            </p>
+            {move || error.get().map(|e| view! { <p class="error">{e}</p> })}
+            {move || ctx.catalog_loading.get().then(|| view! {
+                <p class="loading">"Downloading the BioModels index (about 2 MB)..."</p>
+            })}
+            {move || match results.get() {
+                None => {
+                    ctx.catalog.with(|c| c.is_some()).then(|| view! {
+                        <p class="muted bm-hint">
+                            "For example: " <code>"glycolysis"</code> ", " <code>"author:tyson"</code> ", "
+                            <code>"calcium year:>2010"</code> ", " <code>"52"</code> " (BIOMD0000000052), "
+                            <code>"\"cell cycle\""</code> ", " <code>"glycolysis -teusink"</code> "."
+                        </p>
+                    }.into_any())
+                }
+                Some((0, _)) => Some(view! { <p class="muted">"No model matches."</p> }.into_any()),
+                Some((total, rows)) => {
+                    let shown = rows.len();
+                    Some(view! {
+                        <p class="muted bm-count">
+                            {if total > shown {
+                                format!("{total} models match; the best {shown} are listed.")
+                            } else if total == 1 {
+                                "1 model matches.".to_string()
+                            } else {
+                                format!("{total} models match.")
+                            }}
+                        </p>
+                        <ul class="bm-results">{rows.into_iter().map(row).collect_view()}</ul>
+                    }.into_any())
+                }
+            }}
+        </div>
+    }
+}
+
+/// The BioModels search as a dialog, opened from the header.
+#[component]
+fn BioModelsDialog<F>(open: F) -> impl IntoView
+where
+    F: Fn(String, String, Origin) -> bool + Copy + Send + Sync + 'static,
+{
+    let ctx = expect_context::<Ctx>();
+    view! {
+        <Show when=move || ctx.biomodels.get()>
+            <div class="about-backdrop" on:click=move |_| ctx.biomodels.set(false)></div>
+            <div class="about bm-dialog" role="dialog" aria-label="Open a model from BioModels">
+                <div class="shortcuts-head">
+                    <h3>"Open a model from BioModels"</h3>
+                    <button class="link" on:click=move |_| ctx.biomodels.set(false)>"Close"</button>
+                </div>
+                <BioModelsSearch open=open/>
             </div>
         </Show>
     }

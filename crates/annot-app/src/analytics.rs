@@ -26,6 +26,13 @@ pub fn count_example_opened() {
     let _ = try_count_event("example-opened", "Example opened");
 }
 
+/// Records that a curated BioModels model was opened, as the event
+/// `biomodels/<id>`, titled with its name. These models are public, so
+/// naming them shows which ones people annotate.
+pub fn count_biomodels_opened(id: &str, name: &str) {
+    let _ = try_count_event(&format!("biomodels/{id}"), name);
+}
+
 fn try_count_event(path: &str, title: &str) -> Option<()> {
     let window = web_sys::window()?;
     let goatcounter = js_sys::Reflect::get(&window, &JsValue::from_str("goatcounter")).ok()?;

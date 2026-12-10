@@ -333,3 +333,13 @@ ul.rejected li { display: flex; gap: 10px; align-items: baseline; }
   position: sticky; bottom: 12px; display: flex; gap: 12px; align-items: center; justify-content: space-between;
   background: var(--surface); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin-top: 16px;
 }
+/* Open from BioModels: the search, on the start page or in a dialog. */
+.bm-search { margin: 6px 0 12px; }
+.bm-query { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; }
+.bm-query:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bm-note, .bm-hint, .bm-count { font-size: 13px; margin: 6px 0; }
+.bm-results { list-style: none; padding: 0; margin: 4px 0 0; }
+.bm-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.bm-main { flex: 1; min-width: 0; }
+.bm-meta { font-size: 12px; }
+.bm-row a { font-size: 13px; white-space: nowrap; }
