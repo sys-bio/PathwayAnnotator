@@ -740,7 +740,7 @@ impl Session {
         self.note_text(&text)
     }
 
-    /// "PathwayAnnotator 1.0.0, 2026-11-24: " before `text`.
+    /// "PathwayAnnotator 1.1.0, 2026-12-10: " before `text`.
     fn note_text(&self, text: &str) -> String {
         let date = if self.today.is_empty() { String::new() } else { format!(", {}", self.today) };
         format!("PathwayAnnotator {}{date}: {text}", env!("CARGO_PKG_VERSION"))

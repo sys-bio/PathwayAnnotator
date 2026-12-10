@@ -791,6 +791,19 @@ Known issues / next (in order):
   local build with MSYS_NO_PATHCONV=1, or the public URL is rewritten as
   a Windows path.) A test-and-clippy workflow for pull requests would be
   a natural next step.
+- Version 1.1.0 (2026-12-10), the changes since 1.0.0: a paste box on the
+  start page; prompts before discarding unsaved changes; the reaction
+  context's cofactor refinement (benchmark unchanged); one-click "Rename to
+  <identity>"; an evidence note written into each accepted element's SBML
+  notes (`Workspace::set_tool_note`); Open model in the header; the revised
+  report (doi:10.5281/zenodo.24517816) cited in README and About; visit
+  counting with GoatCounter (hsauro-annotator.goatcounter.com: page
+  visits, the events model-opened and example-opened without names, and
+  biomodels/<id> for public BioModels models; the header shows the visit
+  count); and From BioModels, searching the curated models and opening one
+  as BioModelsViewer does (index from sys-bio/biomodels_cache, SBML from
+  sys-bio/BiomodelsStore; `biomodels.rs`, and `bmsearch.rs` copied from
+  BioModelsViewer).
 
 ## 5.4 Searching other databases (`annot-online`, 2026-11-14)
 

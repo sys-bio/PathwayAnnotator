@@ -2,3 +2,10 @@
 /data/cache
 /packs
 /crates/annot-app/dist
+
+# LaTeX build files from the report
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
