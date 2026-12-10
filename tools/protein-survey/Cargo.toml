@@ -1,0 +1,13 @@
+[package]
+name = "protein-survey"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Dumps every species of the cached curated BioModels for the protein survey (see README.md)."
+
+[dependencies]
+annot-model = { path = "../../crates/annot-model" }
+kpack = { path = "../../crates/kpack" }
+
+# Not part of the main workspace.
+[workspace]

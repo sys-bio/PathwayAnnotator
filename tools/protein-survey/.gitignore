@@ -1,0 +1,4 @@
+*.tsv
+uniprot.json
+errs.txt
+__pycache__/

@@ -660,6 +660,76 @@ Planned for version 2 (decided 2026-11-14): proteins and genes.
   reactions (a source such as Reactome or SIGNOR), so the name, decoder
   and reaction-context providers work on them too. Their benchmark grading
   then covers the elements 1.0.0 leaves ungraded.
+- Protein survey (2026-12-10), step 1 of the version 2 plan: what the
+  curated models' protein annotations look like, to decide how to build
+  protein support. Method: a throwaway program read every cached curated
+  model with `annot_model` (as the benchmark does; its counts match the
+  benchmark's: 3,569 annotated test species, 2,302 annotated outside the
+  pack) and wrote each species' name, id, model taxon and MIRIAM terms;
+  the UniProt REST API gave organism, review status, gene names and
+  protein names for the 1,917 distinct accessions used (1,893 found, 15
+  through a merged accession, 9 obsolete; one malformed, C17270). Test set
+  as in the benchmark (every fifth model), not only the novel models.
+  - What the 2,302 test species annotated outside the pack are (an element
+    can count twice): UniProt 1,328 (57.7%), ChEBI 213 (ids not in the
+    pack; not examined further), KEGG compound 181, NCIt 131, NCBI protein
+    123, Cell Ontology 102, GO 89, InterPro 49, NCBI gene 40, PubChem 40.
+  - The 1,328 UniProt species come from 99 models, very unevenly: one
+    E. coli model, BIOMD0000000470, has 361 (27%), and eight models have
+    half. Figures are therefore also given without BIOMD0000000470 (967
+    species in 98 models).
+  - Organisms (first accession): human 42.2%, E. coli K-12 27.9% (almost
+    all BIOMD0000000470), mouse 9.2%, fruit fly 8.1%, baker's yeast 5.6%,
+    Arabidopsis 3.2%, Xenopus 1.2%, rat 0.5%. Without BIOMD0000000470:
+    human 57.9%, mouse 12.6%, fly 11.1%, yeast 7.8%, Arabidopsis 4.4%. By
+    model, the main protein organism is human in 55 of the 99, mouse in
+    14, yeast 7, Arabidopsis 6. 1,300 of the 1,328 are reviewed
+    (Swiss-Prot) entries. Swiss-Prot of the six most frequent organisms
+    (human, E. coli, mouse, fly, yeast, Arabidopsis) contains the
+    accession for 95.5% (93.8% without BIOMD0000000470). Across all 1,075
+    models, rat (246 annotations) and Xenopus (102) also appear often.
+  - Organism of the model: 99.2% of the species are in a model with a
+    `bqbiol:hasTaxon`, but it equals the accession's organism for only
+    39.3%. Most differences are strain against species (E. coli 562 in
+    the model, K-12 83333 in UniProt; yeast 4932 against S288c 559292) or
+    a broader taxon (Eukaryota, Mammalia, cellular organisms); about 60
+    species in mouse and rat models are annotated with human proteins.
+    Choosing the organism must therefore walk the taxonomy (strain to
+    species, a broad taxon to "any"), and allow a human protein in a
+    rodent model.
+  - Qualifiers: 761 (57.3%) use only `isVersionOf`, 567 only `is`;
+    1,296 give one accession, 32 two or more.
+  - Names (case and punctuation ignored, compared with the gene names,
+    synonyms and protein names of the species' own UniProt entry): the
+    name or id matches for 45.0%, another 4.6% after removing state and
+    compartment words (p, pp, active, _c, ...), none for 50.4%. Without
+    BIOMD0000000470 (whose ids are E. coli gene names): 24.6%, 6.3% and
+    69.1%. Names used for the same accession in the 860 training models
+    match 47.9% of the species without BIOMD0000000470 (62.0% with);
+    UniProt names or training names together 60.3% (71.1%), leaving 39.7%
+    (28.9%) matched by neither. Unmatched names are family names (MAPK,
+    MAPKK, NFkB for Nfkb1), other synonyms (Erk2 for Xenopus mapk1, Mos),
+    state forms (Erk2-PP, MAPK-PY, Inactive phosphatase), compartment
+    forms (LHY protein in nucleus, NFkB_nuc) and model-specific codes
+    (cLc, cP7n, Pc1). These match rates are upper bounds for a lookup:
+    each name was compared only with its own entry, so a name shared by
+    several proteins or organisms (MAPK) counts as a match here although
+    a lookup would have to choose.
+  - Complexes: 610 test species have UniProt `hasPart` terms but no
+    `is`/`isVersionOf`, so the benchmark counts them as unannotated; they
+    are in 57 models (139 in BIOMD0000000205) and have 1 part (125), 2
+    (279), 3 (81), 4 (44) or 5 or more (81). Names join their parts
+    (MAPK-PY_MAPKK, p-cyclin_cdc2).
+  - Consequences for version 2: (1) one protein pack per organism,
+    downloaded when needed, from Swiss-Prot for human, mouse, rat, E. coli
+    K-12, yeast, fly, Arabidopsis and Xenopus; (2) BioModels names for
+    proteins in the pack, which supply most of what UniProt's names miss;
+    (3) decoder rules for state and compartment forms, writing
+    `isVersionOf` for modified forms as curators do; (4) family names
+    (MAPK) suggested as `isVersionOf` with several candidates, not one
+    protein; (5) complexes as `hasPart` from their parts' names; (6) the
+    benchmark extended to grade UniProt species and `hasPart` complexes,
+    reported with and without BIOMD0000000470.
 
 Known issues / next (in order):
 - Done (2026-11-14): "Accept all" is now one undo step (`Workspace::batch`
