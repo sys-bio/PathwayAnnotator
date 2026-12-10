@@ -78,6 +78,8 @@ header.top {
 header.top h1 { font-size: 18px; margin: 0; }
 header.top .file { color: var(--muted); }
 header.top .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+header.top .visits { font-size: 12px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+header.top .visits:hover { color: var(--accent); }
 
 /* Start */
 .start { max-width: 640px; margin: 40px auto; }

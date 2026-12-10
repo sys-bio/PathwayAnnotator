@@ -125,5 +125,11 @@ searches [ChEBI](https://www.ebi.ac.uk/chebi) through EBI's
 [Ontology Lookup Service](https://www.ebi.ac.uk/ols4),
 [UniProt](https://www.uniprot.org), [Rhea](https://www.rhea-db.org)
 (all CC BY 4.0) and the [Gene Ontology](https://geneontology.org)
-(CC BY 4.0). The search text is sent to those services; nothing is
-sent otherwise.
+(CC BY 4.0). The search text is sent to those services; nothing else
+about the model is sent.
+
+Visits to the page, and how often a model or the example is opened, are
+counted with [GoatCounter](https://www.goatcounter.com)
+(hsauro-annotator.goatcounter.com), which uses no cookies and collects
+no personal data. The model's name and contents are never sent. Visits
+from localhost are not counted.

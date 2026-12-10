@@ -9,6 +9,7 @@
 //! The knowledge pack (`packs/kpack.bin` at the repository root, built by
 //! `kpack-build`) is copied next to the app and fetched on start.
 
+mod analytics;
 mod browser;
 mod session;
 mod views;

@@ -17,6 +17,8 @@ type SessionSignal = RwSignal<Option<Session>, LocalStorage>;
 
 /// The example model offered on the start screen.
 const EXAMPLE: &str = include_str!("../assets/glycolysis-example.ant");
+/// The file name the example opens under; counted apart from users' models.
+const EXAMPLE_NAME: &str = "glycolysis-example.ant";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -196,6 +198,11 @@ pub fn App() -> impl IntoView {
         };
         match annot_model::load(&text) {
             Ok(ws) => {
+                if name == EXAMPLE_NAME {
+                    crate::analytics::count_example_opened();
+                } else {
+                    crate::analytics::count_model_opened();
+                }
                 ctx.saved.set(Some(ws.to_sbml()));
                 ctx.organism.set(ws.model_taxon());
                 let mut session = Session::new(p, ws, name);
@@ -275,6 +282,11 @@ where
         });
     };
     let file = move || s.with(|s| s.as_ref().map(|s| s.file_name.clone()));
+    // Visits to this page, from GoatCounter; nothing shows if it cannot be read.
+    let visits = RwSignal::new(None::<String>);
+    spawn_local(async move {
+        visits.set(crate::analytics::visit_count().await);
+    });
     let can_undo = move || s.with(|s| s.as_ref().is_some_and(|s| s.ws.can_undo()));
     let can_redo = move || s.with(|s| s.as_ref().is_some_and(|s| s.ws.can_redo()));
     let save = move |_| {
@@ -317,6 +329,17 @@ where
             >
                 "About"
             </button>
+            {move || visits.get().map(|n| view! {
+                <a
+                    class="visits"
+                    href=crate::analytics::SITE
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Visits to this page, counted by GoatCounter"
+                >
+                    {if n == "1" { "1 visit".to_string() } else { format!("{n} visits") }}
+                </a>
+            })}
             <Show when=move || file().is_some()>
                 <div class="actions">
                     <button on:click=move |_| s.update(|s| if let Some(s) = s { s.undo() }) disabled=move || !can_undo()>
@@ -459,7 +482,7 @@ where
             </div>
             <p class="or">
                 "No model at hand? "
-                <button class="link" on:click=move |_| open(EXAMPLE.to_string(), "glycolysis-example.ant".into())>
+                <button class="link" on:click=move |_| open(EXAMPLE.to_string(), EXAMPLE_NAME.into())>
                     "Try the glycolysis example"
                 </button>
             </p>
@@ -2562,7 +2585,14 @@ fn About() -> impl IntoView {
                 <p>
                     "Search other databases (in Details) sends the search text, or ChEBI ids and EC numbers, to: "
                     "EBI's Ontology Lookup Service for ChEBI and the Gene Ontology, UniProt, and Rhea "
-                    "(all CC BY 4.0). Nothing is sent otherwise."
+                    "(all CC BY 4.0). Nothing else about your model is sent."
+                </p>
+                <h3>"Visits"</h3>
+                <p>
+                    "Visits, and how often a model or the example is opened, are counted with "
+                    <a href="https://www.goatcounter.com" target="_blank" rel="noopener noreferrer">"GoatCounter"</a>
+                    ", which uses no cookies and collects no personal data. Nothing about the model itself "
+                    "(its name or contents) is sent."
                 </p>
             </div>
         </Show>
@@ -2698,7 +2728,9 @@ fn Help() -> impl IntoView {
                 <p>
                     "Your model is read and annotated in your browser and is never uploaded. The suggestions come "
                     "from a knowledge base downloaded with the page (see About). Only the searches you start send "
-                    "anything: the search text, ChEBI ids or EC numbers, or paper ids for their titles."
+                    "anything: the search text, ChEBI ids or EC numbers, or paper ids for their titles. Visits, and "
+                    "that a model was opened, are counted with GoatCounter, without cookies, personal data or "
+                    "anything about the model."
                 </p>
             </div>
         </Show>
